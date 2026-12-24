@@ -1,0 +1,220 @@
+{% extends "base.html" %}
+{% block title %}Photo Locator - report{% endblock %}
+
+{% block style %}
+.head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+.head p { margin: 0; color: var(--muted); }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.mapwrap { position: sticky; top: 16px; }
+#map { height: calc(100vh - 48px); min-height: 360px; border-radius: 8px; border: 1px solid var(--line); background: #dfe6ea; }
+.nomap { padding: 24px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.pin {
+  width: 30px; height: 30px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg);
+  background: var(--pin); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4);
+  display: flex; align-items: center; justify-content: center;
+}
+.pin b { transform: rotate(45deg); color: #fff; font-size: 13px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-bottom: 18px; scroll-margin-top: 16px; }
+.card.active { border-color: var(--teal); box-shadow: 0 0 0 2px var(--teal); }
+.card-top { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 16px; }
+.thumb { width: 140px; height: 140px; object-fit: cover; border-radius: 6px; background: #dfe6ea; }
+.num { display: inline-block; min-width: 26px; text-align: center; background: var(--ink); color: #fff; border-radius: 4px; font-weight: 700; font-size: .85rem; padding: 0 6px; margin-right: 8px; }
+.card h2 { margin: 0 0 2px; word-break: break-all; }
+.meter { height: 8px; background: #e3e9ed; border-radius: 4px; overflow: hidden; margin: 10px 0 4px; }
+.meter i { display: block; height: 100%; background: var(--teal); }
+.meter.medium i { background: var(--warn); }
+.meter.high i { background: var(--pin); }
+.findings { margin: 12px 0 0; padding-left: 18px; }
+.findings li { margin-bottom: 4px; }
+.facts { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: .95rem; }
+.facts th { text-align: left; font-weight: 600; width: 34%; color: var(--muted); padding: 5px 10px 5px 0; vertical-align: top; }
+.facts td { padding: 5px 0; vertical-align: top; }
+.facts tr { border-top: 1px solid #edf1f3; }
+.card button.show { margin-top: 10px; }
+details { margin-top: 12px; }
+summary { cursor: pointer; font-weight: 600; }
+.exif td, .exif th { font-size: .85rem; padding: 3px 8px 3px 0; text-align: left; vertical-align: top; }
+.exif th { color: var(--muted); font-weight: 600; width: 40%; }
+.exif { width: 100%; border-collapse: collapse; margin-top: 8px; }
+.guide { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-bottom: 18px; }
+.guide ul { margin: 6px 0 12px; padding-left: 18px; columns: 2; column-gap: 24px; }
+.guide li { margin-bottom: 3px; break-inside: avoid; }
+.links { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; }
+  .mapwrap { position: static; order: -1; }
+  #map { height: 340px; }
+  .card-top { grid-template-columns: 100px minmax(0, 1fr); }
+  .thumb { width: 100px; height: 100px; }
+  .guide ul { columns: 1; }
+}
+{% endblock %}
+
+{% block content %}
+<div class="head">
+  <div>
+    <h1>{{ results|length }} photo{{ '' if results|length == 1 else 's' }} analyzed</h1>
+    <p>{{ located }} with a GPS location{% if skipped %} &middot; skipped unsupported files: {{ skipped|join(', ') }}{% endif %}</p>
+  </div>
+  <div class="actions">
+    <button class="btn quiet" id="dl-json" type="button">Download JSON</button>
+    <button class="btn quiet" id="dl-csv" type="button">Download CSV</button>
+    <a class="btn" href="/">Analyze more</a>
+  </div>
+</div>
+
+<div class="layout">
+  <div>
+    {% for r in results %}
+    <article class="card" id="photo-{{ loop.index }}" data-index="{{ loop.index0 }}">
+      <div class="card-top">
+        {% if r.thumbnail %}<img class="thumb" src="{{ r.thumbnail }}" alt="Preview of {{ r.filename }}">{% else %}<div class="thumb"></div>{% endif %}
+        <div>
+          <h2><span class="num">{{ loop.index }}</span>{{ r.filename }}</h2>
+          {% if r.error %}
+            <p class="error">{{ r.error }}</p>
+          {% else %}
+            <div class="muted">{{ r.format }} &middot; {{ r.width }} x {{ r.height }} px &middot; {{ '%.1f'|format(r.size_bytes / 1024) }} KB</div>
+            <div class="meter {{ r.privacy_level }}" role="img" aria-label="Privacy exposure {{ r.privacy_score }} out of 100"><i style="width: {{ r.privacy_score }}%"></i></div>
+            <div><strong>Privacy exposure: {{ r.privacy_level }}</strong> <span class="muted">({{ r.privacy_score }}/100)</span></div>
+            {% if r.gps %}<button class="btn quiet show" type="button" data-fly="{{ loop.index0 }}">Show on map</button>{% endif %}
+          {% endif %}
+        </div>
+      </div>
+
+      {% if not r.error %}
+      <ul class="findings">
+        {% for f in r.findings %}<li>{{ f.text }}</li>{% endfor %}
+      </ul>
+
+      <table class="facts">
+        <tr><th>Device</th><td>{{ ((r.device.make or '') ~ ' ' ~ (r.device.model or ''))|trim or 'Not recorded' }}</td></tr>
+        <tr><th>Taken at</th><td>{{ r.taken_at or 'Not recorded' }}</td></tr>
+        {% if r.gps %}
+        <tr><th>Coordinates</th><td>{{ r.gps.latitude }}, {{ r.gps.longitude }}<br>
+          <a href="{{ r.gps.google_maps }}" target="_blank" rel="noopener">Google Maps</a> &middot;
+          <a href="{{ r.gps.openstreetmap }}" target="_blank" rel="noopener">OpenStreetMap</a></td></tr>
+        {% if r.gps.address %}<tr><th>Address</th><td>{{ r.gps.address }}</td></tr>{% endif %}
+        {% if r.gps.altitude_m is not none %}<tr><th>Altitude</th><td>{{ r.gps.altitude_m }} m</td></tr>{% endif %}
+        {% if r.gps.direction_deg is not none %}<tr><th>Camera heading</th><td>{{ r.gps.direction_deg }} degrees</td></tr>{% endif %}
+        {% endif %}
+        <tr><th>SHA-256</th><td class="mono">{{ r.sha256 }}</td></tr>
+        <tr><th>MD5</th><td class="mono">{{ r.md5 }}</td></tr>
+      </table>
+
+      {% if r.exif %}
+      <details>
+        <summary>All metadata ({{ r.exif|length }} tags)</summary>
+        <table class="exif">
+          {% for k, v in r.exif.items() %}
+          <tr><th>{{ k }}</th><td>{{ v if (v is string or v is number) else v|tojson }}</td></tr>
+          {% endfor %}
+        </table>
+      </details>
+      {% endif %}
+      {% endif %}
+    </article>
+    {% endfor %}
+
+    <section class="guide">
+      <h2>No GPS? Work from what the photo shows</h2>
+      <ul>
+        <li>Street signs, shop names and language</li>
+        <li>Landmarks, skyline and building style</li>
+        <li>Vehicle types, number plates, driving side</li>
+        <li>Utility poles, road markings, bollards</li>
+        <li>Vegetation, terrain and weather</li>
+        <li>Shadow direction and sun height</li>
+      </ul>
+      <p class="muted" style="margin:0 0 8px">Upload the photo to a reverse image search to find where else it appears:</p>
+      <div class="links">
+        {% for name, url in links %}<a class="btn quiet" href="{{ url }}" target="_blank" rel="noopener">{{ name }}</a>{% endfor %}
+      </div>
+    </section>
+  </div>
+
+  <div class="mapwrap">
+    {% if located %}
+      <div id="map" aria-label="Map of photo locations"></div>
+    {% else %}
+      <div class="nomap"><h2>No GPS data in these photos</h2><p class="muted" style="margin:0">The images carry no location metadata. Use the visual clues and reverse image search listed under the photos.</p></div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if located %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+{% endif %}
+<script>
+const results = {{ results|tojson }};
+const exportData = results.map(r => { const c = Object.assign({}, r); delete c.thumbnail; return c; });
+
+function download(name, text, type) {
+  const blob = new Blob([text], { type: type });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+document.getElementById('dl-json').addEventListener('click', () =>
+  download('photo-report.json', JSON.stringify(exportData, null, 2), 'application/json'));
+
+document.getElementById('dl-csv').addEventListener('click', () => {
+  const cols = ['filename','format','width','height','size_bytes','sha256','taken_at','make','model','software','latitude','longitude','altitude_m','address','privacy_score','privacy_level'];
+  const esc = v => { v = (v === null || v === undefined) ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const rows = exportData.map(r => {
+    const g = r.gps || {}, d = r.device || {};
+    const flat = { filename: r.filename, format: r.format, width: r.width, height: r.height, size_bytes: r.size_bytes,
+      sha256: r.sha256, taken_at: r.taken_at, make: d.make, model: d.model, software: d.software,
+      latitude: g.latitude, longitude: g.longitude, altitude_m: g.altitude_m, address: g.address,
+      privacy_score: r.privacy_score, privacy_level: r.privacy_level };
+    return cols.map(c => esc(flat[c])).join(',');
+  });
+  download('photo-report.csv', [cols.join(',')].concat(rows).join('\n'), 'text/csv');
+});
+
+(function () {
+  const mapEl = document.getElementById('map');
+  if (!mapEl || typeof L === 'undefined') {
+    if (mapEl) mapEl.innerHTML = '<p style="padding:24px">The map needs an internet connection to load. Coordinates are still listed on each photo.</p>';
+    return;
+  }
+  const map = L.map('map');
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+
+  const markers = {}, points = [];
+  results.forEach((r, i) => {
+    if (!r.gps) return;
+    const ll = [r.gps.latitude, r.gps.longitude];
+    points.push(ll);
+    const icon = L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 30],
+      html: '<div class="pin"><b>' + (i + 1) + '</b></div>' });
+    const m = L.marker(ll, { icon: icon, title: r.filename }).addTo(map);
+    const label = document.createElement('div');
+    label.textContent = (i + 1) + '. ' + r.filename;
+    m.bindPopup(label);
+    m.on('click', () => focusCard(i));
+    markers[i] = m;
+  });
+  map.fitBounds(points, { padding: [50, 50], maxZoom: 16 });
+
+  function focusCard(i) {
+    document.querySelectorAll('.card.active').forEach(c => c.classList.remove('active'));
+    const card = document.getElementById('photo-' + (i + 1));
+    card.classList.add('active');
+    card.scrollIntoView({ block: 'center' });
+  }
+  document.querySelectorAll('[data-fly]').forEach(btn => btn.addEventListener('click', () => {
+    const i = Number(btn.dataset.fly);
+    map.flyTo(markers[i].getLatLng(), 16);
+    markers[i].openPopup();
+    if (window.matchMedia('(max-width: 900px)').matches) mapEl.scrollIntoView({ block: 'center' });
+  }));
+})();
+</script>
+{% endblock %}

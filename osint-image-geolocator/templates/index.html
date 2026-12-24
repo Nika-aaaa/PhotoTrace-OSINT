@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Photo Locator - upload{% endblock %}
+
+{% block style %}
+.upload {
+  background: var(--panel); border: 2px dashed var(--line); border-radius: 10px;
+  padding: 32px; max-width: 720px;
+}
+.upload.drag { border-color: var(--teal); background: #f2faf9; }
+.upload input[type=file] { display: block; margin: 0 0 18px; font: inherit; max-width: 100%; }
+.check { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 22px; }
+.check input { margin-top: 5px; }
+.how { margin-top: 36px; max-width: 720px; }
+.how p { margin: 0 0 8px; }
+{% endblock %}
+
+{% block content %}
+<h1>Where was this photo taken?</h1>
+<p class="lede">Upload one or more photos. The tool reads their hidden metadata, plots any GPS location on a map, and shows how much personal information each file gives away.</p>
+
+{% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+
+<form class="upload" id="drop" method="post" action="/analyze" enctype="multipart/form-data">
+  <label for="images"><strong>Choose photos</strong> <span class="muted">({{ extensions }})</span></label><br><br>
+  <input id="images" type="file" name="images" accept=".jpg,.jpeg,.png,.webp,.tif,.tiff" multiple required>
+  <label class="check">
+    <input type="checkbox" name="lookup_address" value="1">
+    <span>Look up the street address for GPS photos <span class="muted">(sends coordinates to OpenStreetMap, needs internet, about 1 second per photo)</span></span>
+  </label>
+  <button class="btn" type="submit">Analyze photos</button>
+</form>
+
+<section class="how">
+  <h2>Good to know</h2>
+  <p>Photos are analyzed in memory on your own computer and are never saved to disk.</p>
+  <p>Photos sent through WhatsApp, Instagram or Telegram usually have their metadata removed. Original camera files and files sent as documents keep it.</p>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const drop = document.getElementById('drop');
+  const input = document.getElementById('images');
+  ['dragenter', 'dragover'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add('drag'); }));
+  ['dragleave', 'drop'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove('drag'); }));
+  drop.addEventListener('drop', ev => { if (ev.dataTransfer.files.length) input.files = ev.dataTransfer.files; });
+</script>
+{% endblock %}
